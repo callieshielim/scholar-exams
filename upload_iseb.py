@@ -31,8 +31,8 @@ from playwright.async_api import async_playwright
 
 # ── User config — only change these two lines per paper ──────────────────────
 # Valid TOPIC values: "Non Verbal Reasoning", "English", "Mathematics", "Verbal Reasoning"
-TOPIC     = "English"   # "Non Verbal Reasoning" | "English" | "Mathematics" | "Verbal Reasoning"
-DOCX_PATH = r"C:\Users\angel\Documents\Exceptional Academics\ISEB\ISEB 7\ENGLISH.docx"
+TOPIC     = "Mathematics"   # "Non Verbal Reasoning" | "English" | "Mathematics" | "Verbal Reasoning"
+DOCX_PATH = r"C:\Users\angel\Documents\Exceptional Academics\ISEB\ISEB 7\MATHS.docx"
 print(DOCX_PATH)
 print(os.path.exists(DOCX_PATH))
 

@@ -44,6 +44,7 @@ import os
 import random
 import re
 import sys
+import time
 import urllib.request
 import zipfile
 
@@ -70,12 +71,12 @@ except ImportError:
     np = None
 
 # ── USER CONFIG — only change these two lines per paper ──────────────────────
-TOPIC     = "puzzle"  # must be a key in SUBJECTS above: maths, nvr, english_vr, creative, puzzle
-DOCX_PATH = r"C:\Users\angel\Downloads\London Puzzles\SET_2_FINAL_ANSWER_GUIDE.docx"
+TOPIC     = "maths"  # must be a key in SUBJECTS above: maths, nvr, english_vr, creative, puzzle
+DOCX_PATH = r"C:\Users\angel\Downloads\MATHS_1_NEW.docx"
 
 # Delay between uploads (seconds) — set both to 0 to disable
-DELAY_MIN = 45
-DELAY_MAX = 90
+DELAY_MIN = 15
+DELAY_MAX = 30
 
 LOGIN_URL = "https://admin.11plusonline.co.uk/login"
 ADD_URL   = "https://admin.11plusonline.co.uk/question-bank/question/add"
@@ -1335,7 +1336,15 @@ def fetch_puzzle_text(material_id):
         | THE QUESTION | <question lines> | ANSWER / Enter ... hints
     Returns (instruction, question); either may be "" if not found.
     """
-    data = urllib.request.urlopen(GEOGEBRA_DOWNLOAD.format(material_id), timeout=30).read()
+    # retry - a brief network/DNS hiccup shouldn't lose the whole set
+    for attempt in range(4):
+        try:
+            data = urllib.request.urlopen(GEOGEBRA_DOWNLOAD.format(material_id), timeout=30).read()
+            break
+        except Exception:
+            if attempt == 3:
+                raise
+            time.sleep(3 * (attempt + 1))
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         ui = [n for n in z.namelist() if os.path.basename(n).startswith("ui_") and n.endswith(".svg")]
         if not ui:

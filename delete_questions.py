@@ -24,8 +24,8 @@ EMAIL     = "admin1@11plusonline.co.uk"
 PASSWORD  = "password1"
 
 # Range of question IDs to delete (inclusive). Displayed as Q#### (zero-padded).
-DEFAULT_START = 3074
-DEFAULT_END   = 3096
+DEFAULT_START = 3375
+DEFAULT_END   = 3381
 
 DELAY_MS = 800   # pause between deletions
 
@@ -51,13 +51,23 @@ def login(page):
 
 def find_row(page, qid: str):
     """Filter the list by ID and return the <tr> whose first cell == qid (or None)."""
-    search = page.query_selector('input[placeholder="Search by ID..."]')
-    if search is None:
+    # the list page renders client-side, so the box can appear well after load
+    try:
+        search = page.wait_for_selector('input[placeholder="Search by ID..."]', timeout=15000)
+    except PWTimeout:
         raise RuntimeError("Could not find the 'Search by ID...' input on the list page")
     search.click()
     search.fill("")            # clear previous filter
     search.fill(qid)
-    page.wait_for_timeout(1800)  # let the list re-filter
+    # wait for this ID's row to appear. Don't stop early on "No questions found." -
+    # that message can be left over from the previous search for a moment.
+    try:
+        page.wait_for_function(
+            """(qid) => [...document.querySelectorAll('table tbody tr')].some(
+                   tr => (tr.querySelector('td')?.innerText || '').trim() === qid)""",
+            arg=qid, timeout=8000)
+    except PWTimeout:
+        pass   # genuinely not in the list (already archived / never existed)
 
     for tr in page.query_selector_all("table tbody tr"):
         first_cell = tr.query_selector("td")
