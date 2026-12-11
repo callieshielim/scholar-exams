@@ -71,8 +71,12 @@ except ImportError:
     np = None
 
 # ── USER CONFIG — only change these two lines per paper ──────────────────────
-TOPIC     = "maths"  # must be a key in SUBJECTS above: maths, nvr, english_vr, creative, puzzle
-DOCX_PATH = r"C:\Users\angel\Downloads\MATHS_1_NEW.docx"
+TOPIC     = "english_vr"  # must be a key in SUBJECTS above: maths, nvr, english_vr, creative, puzzle
+DOCX_PATH = r"C:\Users\angel\Documents\Exceptional Academics\London\SET 1\ENGLISH&VRCOMBINED\ENGLISHANDVR_1.docx"
+
+# english_vr only: which part of the combined docx to upload —
+# "both" (English Q1-20 + VR Q21-36), "english", or "vr"
+SECTION   = "vr"
 
 # Delay between uploads (seconds) — set both to 0 to disable
 DELAY_MIN = 15
@@ -1105,7 +1109,13 @@ def parse_english_vr_combined(path, cfg):
     for q in vr_qs:
         q["num"] += offset
 
-    combined = eng_qs + vr_qs
+    # Each part is uploaded under its own site Subject. Labels are a guess —
+    # check them against the site's Subject dropdown.
+    for q in eng_qs:
+        q["site_subject"] = "English"
+    for q in vr_qs:
+        q["site_subject"] = "Verbal Reasoning"
+    combined = {"both": eng_qs + vr_qs, "english": eng_qs, "vr": vr_qs}[SECTION]
     combined.sort(key=lambda q: q["num"])
     return combined
 
@@ -1880,13 +1890,13 @@ async def upload_question(page, q, cfg, no_submit):
     await page.goto(ADD_URL)
     await page.wait_for_load_state("networkidle")
 
-    await select_dropdowns(page, cfg["site_subject"])
+    await select_dropdowns(page, q.get("site_subject") or cfg["site_subject"])
 
     has_image = bool(q.get("passage_image") or q.get("images"))
     has_passage = bool(q.get("passage_text"))
     is_nvr_image_options = cfg.get("kind") == "nvr" and q.get("layout_kind") == "image_options"
     is_nvr_options_only = is_nvr_image_options and not q.get("images")
-    if cfg.get("kind") == "english_vr":
+    if cfg.get("kind") in ("english_vr",):
         # layout_passage has a REQUIRED "Passage Text" editor (must only be
         # used when we actually have passage text); layout_text has no
         # Passage editor at all (Question is editor 0 there).
@@ -1920,7 +1930,7 @@ async def upload_question(page, q, cfg, no_submit):
     # (100 chars max), 2=Explanation. layout_text (no passage) has only 2:
     # 0=Question, 1=Explanation. All other subjects' layouts have 2:
     # 0=Question, 1=Explanation.
-    if cfg.get("kind") == "english_vr":
+    if cfg.get("kind") in ("english_vr",):
         if has_passage:
             await set_editor(page, 0, q["passage_text"])
             await page.wait_for_timeout(150)
