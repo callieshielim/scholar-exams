@@ -71,16 +71,15 @@ except ImportError:
     np = None
 
 # ── USER CONFIG — only change these two lines per paper ──────────────────────
-TOPIC     = "english_vr"  # must be a key in SUBJECTS above: maths, nvr, english_vr, creative, puzzle
-DOCX_PATH = r"C:\Users\angel\Documents\Exceptional Academics\London\SET 1\ENGLISH&VRCOMBINED\ENGLISHANDVR_1.docx"
-
+TOPIC     = "maths"  # must be a key in SUBJECTS above: maths, nvr, english_vr, creative, puzzle
+DOCX_PATH = r"C:\Users\angel\Downloads\London Maths\MATHS_6_NEW.docx"
 # english_vr only: which part of the combined docx to upload —
 # "both" (English Q1-20 + VR Q21-36), "english", or "vr"
 SECTION   = "vr"
 
 # Delay between uploads (seconds) — set both to 0 to disable
-DELAY_MIN = 15
-DELAY_MAX = 30
+DELAY_MIN = 5
+DELAY_MAX = 15
 
 LOGIN_URL = "https://admin.11plusonline.co.uk/login"
 ADD_URL   = "https://admin.11plusonline.co.uk/question-bank/question/add"
@@ -1723,18 +1722,39 @@ async def select_layout(page, needle):
     await page.wait_for_timeout(700)
 
 
-async def set_editor(page, editor_index, text):
-    editors = await page.query_selector_all(".rsw-ce")
-    if len(editors) <= editor_index:
-        raise RuntimeError(f"Editor #{editor_index} not found (found {len(editors)})")
+# "3/4" -> the stacked-fraction HTML the site's a/b button inserts; lookarounds skip dates like 12/05/2024
+FRACTION_RE = re.compile(r"(?<![\d/])(\d+)\s*/\s*(\d+)(?![\d/])")
+
+
+def fraction_html(text):
+    """Plain text -> editor HTML with stacked fractions, or None if there are no fractions."""
+    if not FRACTION_RE.search(text):
+        return None
+    out = FRACTION_RE.sub(
+        r'<span class="frac"><span class="frac-num">\1</span><span class="frac-den">\2</span></span>',
+        html.escape(text, quote=False),
+    )
+    return out.replace("\n", "<br>")
+
+
+async def write_editor(page, el, text, fractions=False):
+    frac = fraction_html(text) if fractions else None
     await page.evaluate(
-        """([el, t]) => {
-            el.focus(); el.innerText = t;
+        """([el, t, h]) => {
+            el.focus();
+            if (h !== null) el.innerHTML = h; else el.innerText = t;
             el.dispatchEvent(new Event('input', {bubbles:true}));
             el.dispatchEvent(new Event('change', {bubbles:true}));
         }""",
-        [editors[editor_index], text],
+        [el, text, frac],
     )
+
+
+async def set_editor(page, editor_index, text, fractions=False):
+    editors = await page.query_selector_all(".rsw-ce")
+    if len(editors) <= editor_index:
+        raise RuntimeError(f"Editor #{editor_index} not found (found {len(editors)})")
+    await write_editor(page, editors[editor_index], text, fractions)
 
 
 async def inject_image(page, file_input_index, img_path):
@@ -1787,13 +1807,19 @@ async def set_correct(page, indices):
             await page.wait_for_timeout(250)
 
 
-async def fill_options(page, options):
+async def fill_options(page, options, fractions=False):
     for i, opt in enumerate(options):
         sel = f'input[name="answers.{i}.text"]'
-        el = await page.query_selector(sel)
-        if el is None:
-            raise RuntimeError(f"Answer input {sel} not found")
-        await page.fill(sel, opt)
+        if await page.query_selector(sel):
+            await page.fill(sel, opt)
+            continue
+        # newer layouts use a rich-text editor per answer instead of a plain input
+        ed = await page.query_selector(
+            f'[data-testid="answer-{i}-text"][contenteditable], [data-testid="answer-{i}-text"] [contenteditable]'
+        )
+        if ed is None:
+            raise RuntimeError(f"Answer {LETTERS[i]} input/editor not found")
+        await write_editor(page, ed, opt, fractions)
 
 
 # ── Upload one question ───────────────────────────────────────────────────────
@@ -1896,6 +1922,7 @@ async def upload_question(page, q, cfg, no_submit):
     has_passage = bool(q.get("passage_text"))
     is_nvr_image_options = cfg.get("kind") == "nvr" and q.get("layout_kind") == "image_options"
     is_nvr_options_only = is_nvr_image_options and not q.get("images")
+    is_maths = cfg.get("kind") == "maths"  # only maths layouts have the a/b fraction editors
     if cfg.get("kind") in ("english_vr",):
         # layout_passage has a REQUIRED "Passage Text" editor (must only be
         # used when we actually have passage text); layout_text has no
@@ -1934,30 +1961,30 @@ async def upload_question(page, q, cfg, no_submit):
         if has_passage:
             await set_editor(page, 0, q["passage_text"])
             await page.wait_for_timeout(150)
-            question_idx, explanation_idx = 1, 2
+            question_idx = 1
         else:
-            question_idx, explanation_idx = 0, 1
+            question_idx = 0
         if (q["stem"] or "").strip():
             await set_editor(page, question_idx, q["stem"])
             await page.wait_for_timeout(150)
     else:
-        explanation_idx = 1
         if (q["stem"] or "").strip():
-            await set_editor(page, 0, q["stem"])
+            await set_editor(page, 0, q["stem"], fractions=is_maths)
             await page.wait_for_timeout(150)
 
     # NVR image-options layout has no text answer inputs — options are the
     # images just uploaded above. Every other layout (incl. the NVR
     # text-options fallback) fills the plain-text answer boxes.
     if not is_nvr_image_options:
-        await fill_options(page, q["options"])
+        await fill_options(page, q["options"], fractions=is_maths)
 
     if q["correct"]:
         await set_correct(page, q["correct"])
 
     if q.get("explanation"):
         try:
-            await set_editor(page, explanation_idx, q["explanation"])
+            # Explanation is always the last editor (answer editors sit before it on newer layouts)
+            await set_editor(page, -1, q["explanation"])
         except Exception:
             pass
 
