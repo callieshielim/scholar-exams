@@ -1724,10 +1724,15 @@ async def select_layout(page, needle):
 
 # "3/4" -> the stacked-fraction HTML the site's a/b button inserts; lookarounds skip dates like 12/05/2024
 FRACTION_RE = re.compile(r"(?<![\d/])(\d+)\s*/\s*(\d+)(?![\d/])")
+UNICODE_FRACTIONS = {"½": "1/2", "¼": "1/4", "¾": "3/4", "⅓": "1/3", "⅔": "2/3", "⅕": "1/5", "⅖": "2/5", "⅗": "3/5",
+                     "⅘": "4/5", "⅙": "1/6", "⅚": "5/6", "⅛": "1/8", "⅜": "3/8", "⅝": "5/8", "⅞": "7/8"}
 
 
 def fraction_html(text):
     """Plain text -> editor HTML with stacked fractions, or None if there are no fractions."""
+    # unicode vulgar fractions -> "a/b" first; "2½" becomes "2 1/2"
+    text = re.sub(f"(\\d?)([{''.join(UNICODE_FRACTIONS)}])",
+                  lambda m: (m[1] + " " if m[1] else "") + UNICODE_FRACTIONS[m[2]], text)
     if not FRACTION_RE.search(text):
         return None
     out = FRACTION_RE.sub(
